@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="hex-build" content="web">
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#121e34">
+    <meta name="description" content="Turn-based hex strategy game for two players.">
+    <link rel="icon" type="image/png" href="./icons/favicon-32.png">
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Battle for Hex">
+    <title>The Battle for Hex</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+    <!-- Import Map for Three.js -->
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "./vendor/three/build/three.module.js",
+                "three/addons/": "./vendor/three/examples/jsm/"
+            }
+        }
+    </script>
+</head>
+
+<body>
+    <div id="game-container">
+        <!-- Options (from the main menu or the game) -->
+        <div id="options-screen" class="overlay hidden">
+            <div class="menu-content">
+                <h2 class="game-title">⚙️ Options</h2>
+                <h3 class="lobby-section">Icon style</h3>
+                <div id="icon-packs" class="icon-packs"></div>
+                <h3 class="lobby-section">Sound</h3>
+                <div class="sound-row">
+                    <label class="sound-toggle"><input type="checkbox" id="opt-sound"> Sound effects</label>
+                    <input type="range" id="opt-volume" min="0" max="100" step="5" aria-label="Volume">
+                    <button id="btn-sound-test" class="btn small">🔊 Test</button>
+                </div>
+                <button id="btn-options-close" class="btn primary">Done</button>
+            </div>
+        </div>
+
+        <!-- Main menu -->
+        <div id="multiplayer-menu" class="overlay">
+            <div class="menu-content">
+                <h1 class="game-title">The Battle for Hex</h1>
+                <label class="name-field">Your name
+                    <input type="text" id="player-name" maxlength="24" placeholder="Player" autocomplete="nickname">
+                </label>
+                <div class="faction-field">
+                    <span>Your faction</span>
+                    <div id="faction-picker" class="faction-picker"></div>
+                    <div id="faction-info" class="faction-info"></div>
+                </div>
+                <button class="btn btn-tutorial">📖 How to play</button>
+                <button class="btn btn-solo">🤖 Play vs CPU</button>
+                <button class="btn btn-direct">🤝 Play with a friend (direct)</button>
+                <button class="btn btn-options">⚙️ Options</button>
+                <div class="online-section">
+                    <span class="online-label">Online room (via server)</span>
+                    <button id="btn-create-game" class="btn primary">Create Game</button>
+                    <div class="join-section">
+                        <input type="text" id="room-id-input" placeholder="Enter Room ID">
+                        <button id="btn-join-game" class="btn">Join Game</button>
+                    </div>
+                </div>
+                <p id="menu-status"></p>
+                <button class="btn btn-install hidden">📲 Install app</button>
+            </div>
+        </div>
+
+        <!-- Lobby: after Create / Join, before the game starts -->
+        <div id="lobby" class="overlay hidden">
+            <div class="menu-content lobby-content">
+                <h1 class="game-title">Game Lobby</h1>
+
+                <div class="room-code-box">
+                    <span class="lobby-label">Room code</span>
+                    <div id="lobby-code" class="room-code">------</div>
+                    <div class="lobby-share">
+                        <button id="btn-copy-invite" class="btn">🔗 Copy invite link</button>
+                        <button id="btn-share-invite" class="btn hidden">📤 Share</button>
+                    </div>
+                    <span id="lobby-copied" class="lobby-hint"></span>
+                </div>
+
+                <h3 class="lobby-section">Players</h3>
+                <ul id="lobby-players"></ul>
+
+                <h3 class="lobby-section">Your faction</h3>
+                <div id="lobby-faction" class="faction-picker"></div>
+
+                <h3 class="lobby-section">Game type</h3>
+                <div id="lobby-modes"></div>
+
+                <p id="lobby-status"></p>
+                <div class="lobby-actions">
+                    <button id="btn-leave-lobby" class="btn cancel">Leave</button>
+                    <button id="btn-start-game" class="btn primary" disabled>Start game</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Single player setup -->
+        <div id="solo-setup" class="overlay hidden">
+            <div class="menu-content lobby-content">
+                <h1 class="game-title">Play vs CPU</h1>
+                <h3 class="lobby-section">Difficulty</h3>
+                <div id="solo-difficulty" class="choice-list"></div>
+                <h3 class="lobby-section">Game type</h3>
+                <div id="solo-modes" class="choice-list"></div>
+                <h3 class="lobby-section">Your faction</h3>
+                <div id="solo-my-faction" class="faction-picker"></div>
+                <h3 class="lobby-section">CPU faction</h3>
+                <div id="solo-cpu-faction" class="faction-picker"></div>
+                <div id="solo-faction-info" class="faction-info"></div>
+                <div class="lobby-actions">
+                    <button id="btn-solo-back" class="btn cancel">Back</button>
+                    <button id="btn-solo-start" class="btn primary">Start game</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Direct game with a friend: no server, invite + reply codes -->
+        <div id="direct-setup" class="overlay hidden">
+            <div class="menu-content lobby-content">
+                <h1 class="game-title">Play with a friend</h1>
+
+                <div id="direct-start">
+                    <p class="lobby-hint">Play live with a friend, no server needed. Host a game and send the invite by WhatsApp: your friend taps the link (no install needed), sends back their reply, and you tap it to start.</p>
+                    <input type="text" id="direct-name" maxlength="24" placeholder="Your name">
+                    <div id="direct-faction" class="faction-picker"></div>
+                    <div class="direct-choice">
+                        <button id="btn-direct-host" class="btn primary">🏰 Host a game</button>
+                        <button id="btn-direct-join" class="btn">📨 Join a game</button>
+                    </div>
+                </div>
+
+                <div id="direct-host" class="hidden">
+                    <div id="direct-host-mode">
+                        <h3 class="lobby-section">Game type</h3>
+                        <div id="direct-modes" class="choice-list"></div>
+                        <button id="btn-direct-invite" class="btn primary">Create invite</button>
+                    </div>
+                    <div id="direct-host-wait" class="hidden">
+                        <h3 class="lobby-section">1. Send this invite to your friend</h3>
+                        <textarea id="direct-invite" class="code-box" readonly></textarea>
+                        <div class="lobby-share">
+                            <button class="btn primary btn-whatsapp" data-target="direct-invite">💬 WhatsApp</button>
+                            <button class="btn btn-copy" data-target="direct-invite">📋 Copy</button>
+                            <button class="btn btn-share" data-target="direct-invite">📤 Share</button>
+                        </div>
+                        <h3 class="lobby-section">2. Tap the reply link they send you, or paste it here</h3>
+                        <textarea id="direct-reply-in" class="code-box" placeholder="Paste your friend's reply here"></textarea>
+                        <div class="lobby-share">
+                            <button class="btn btn-paste" data-target="direct-reply-in">📥 Paste</button>
+                            <button id="btn-direct-connect" class="btn primary">Connect</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="direct-join" class="hidden">
+                    <div id="direct-join-in">
+                        <input type="text" id="direct-join-name" class="hidden" maxlength="24" placeholder="Your name">
+                        <h3 class="lobby-section">1. Paste the invite you got</h3>
+                        <textarea id="direct-invite-in" class="code-box" placeholder="Paste the whole invite message here"></textarea>
+                        <div class="lobby-share">
+                            <button class="btn btn-paste" data-target="direct-invite-in">📥 Paste</button>
+                            <button id="btn-direct-accept" class="btn primary">Continue</button>
+                        </div>
+                    </div>
+                    <div id="direct-join-reply" class="hidden">
+                        <h3 class="lobby-section">2. Send this reply back</h3>
+                        <textarea id="direct-reply" class="code-box" readonly></textarea>
+                        <div class="lobby-share">
+                            <button class="btn primary btn-whatsapp" data-target="direct-reply">💬 WhatsApp</button>
+                            <button class="btn btn-copy" data-target="direct-reply">📋 Copy</button>
+                            <button class="btn btn-share" data-target="direct-reply">📤 Share</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="direct-reply-here" class="hidden">
+                    <h3 class="lobby-section">Your friend's reply</h3>
+                    <p id="direct-reply-here-text" class="lobby-hint"></p>
+                    <textarea id="direct-reply-code" class="code-box" readonly></textarea>
+                    <div class="lobby-share">
+                        <button class="btn btn-copy" data-target="direct-reply-code">📋 Copy</button>
+                    </div>
+                </div>
+                <a id="direct-open-app" class="btn hidden" href="#">📲 Open in the app</a>
+                <p id="direct-status" class="lobby-hint"></p>
+                <div class="lobby-actions">
+                    <button id="btn-direct-back" class="btn cancel">Back</button>
+                </div>
+            </div>
+        </div>
+
+        <canvas id="game-canvas"></canvas>
+
+        <div id="ui-layer">
+            <div id="hud-top">
+                <div class="player-info" id="p1-info">
+                    <h3>Player 1</h3>
+                    <div class="resources">
+                        <span class="res-icon wood">🪵 <span id="p1-wood">0</span><span class="res-inc" id="p1-wood-inc" title="Income at the start of the next turn"></span></span>
+                        <span class="res-icon stone">🪨 <span id="p1-stone">0</span><span class="res-inc" id="p1-stone-inc" title="Income at the start of the next turn"></span></span>
+                        <span class="res-icon pasture">🌾 <span id="p1-pasture">0</span><span class="res-inc" id="p1-pasture-inc" title="Income at the start of the next turn"></span></span>
+                    </div>
+                </div>
+                <div class="turn-info">
+                    <h2 id="turn-indicator">Player 1's Turn</h2>
+                    <div id="turn-counter">Turn: 1</div>
+                    <div id="phase-indicator">Phase: Placement</div>
+                    <div id="mode-indicator"></div>
+                </div>
+                <div class="player-info" id="p2-info">
+                    <h3>Player 2</h3>
+                    <div class="resources">
+                        <span class="res-icon wood">🪵 <span id="p2-wood">0</span><span class="res-inc" id="p2-wood-inc" title="Income at the start of the next turn"></span></span>
+                        <span class="res-icon stone">🪨 <span id="p2-stone">0</span><span class="res-inc" id="p2-stone-inc" title="Income at the start of the next turn"></span></span>
+                        <span class="res-icon pasture">🌾 <span id="p2-pasture">0</span><span class="res-inc" id="p2-pasture-inc" title="Income at the start of the next turn"></span></span>
+                    </div>
+                </div>
+            </div>
+
+            <div id="action-bar">
+                <button id="btn-skip-placement" class="btn hidden">Skip tile</button>
+                <button id="btn-end-turn" class="btn primary">End Turn</button>
+                <button id="btn-threats" class="btn" title="Show where enemy units can hit next turn (T)">👁 Threats</button>
+                <div id="ready-counter"></div>
+                <div class="separator"></div>
+                <div id="build-menu">
+                    <!-- Dynamically populated -->
+                </div>
+            </div>
+
+            <div id="unit-details" class="hidden">
+                <h3 id="ud-name">Unit Name</h3>
+                <div class="ud-stats">
+                    <span>❤️ <span id="ud-hp">0</span></span>
+                    <span>⚔️ <span id="ud-atk">0</span></span>
+                    <span>🎯 <span id="ud-rng">0</span></span>
+                    <span>🦶 <span id="ud-mov">0</span></span>
+                </div>
+                <div id="ud-traits"></div>
+                <div id="ud-status"></div>
+            </div>
+
+            <div id="pools-display">
+                <h3>Pools</h3>
+                <div class="pool-category">
+                    <h4>Terrain</h4>
+                    <div id="pool-terrain"></div>
+                </div>
+                <div class="pool-category">
+                    <h4>Army (shared)</h4>
+                    <div id="pool-units"></div>
+                </div>
+                <div class="pool-category">
+                    <h4>Buildings</h4>
+                    <div id="pool-buildings"></div>
+                </div>
+            </div>
+
+            <div id="terrain-selector" class="hidden">
+                <h3>Select Terrain</h3>
+                <div class="terrain-options">
+                    <button class="btn" data-type="MOUNTAIN">Mountain ⛰️</button>
+                    <button class="btn" data-type="FOREST">Forest 🌲</button>
+                    <button class="btn" data-type="PLAIN">Plain 🌾</button>
+                </div>
+                <button class="btn cancel" id="btn-cancel-terrain">Cancel</button>
+            </div>
+
+            <div id="free-unit-selector" class="hidden">
+                <h3>1. Select Starting Unit (Free)</h3>
+                <div class="terrain-options unit-options">
+                    <button class="btn" data-type="DWARF">Dwarf 🛡️</button>
+                    <button class="btn" data-type="ELF">Elf 🏹</button>
+                    <button class="btn" data-type="HUMAN">Human ⚔️</button>
+                </div>
+                <h3>2. Starting Bonus (<span id="bonus-amount">+1</span>)</h3>
+                <div class="terrain-options bonus-options">
+                    <button class="btn" data-bonus="wood">Wood 🪵</button>
+                    <button class="btn" data-bonus="stone">Stone 🪨</button>
+                    <button class="btn" data-bonus="pasture">Pasture 🌾</button>
+                </div>
+            </div>
+
+            <div id="message-log"></div>
+
+            <div id="connection-banner" class="hidden"></div>
+
+            <div id="turn-banner" class="hidden"></div>
+
+            <!-- Initiative roll at the start of each round -->
+            <div id="dice-popup" class="hidden">
+                <div class="dice-card">
+                    <div class="dice-title" id="dice-title">Initiative</div>
+                    <div class="dice-row">
+                        <div class="dice-side" id="dice-side-1"><div class="die" id="die-1"></div><div class="dice-name" id="dice-name-1"></div></div>
+                        <div class="dice-vs">vs</div>
+                        <div class="dice-side" id="dice-side-2"><div class="die" id="die-2"></div><div class="dice-name" id="dice-name-2"></div></div>
+                    </div>
+                    <div class="dice-result" id="dice-result"></div>
+                    <div class="dice-note" id="dice-note"></div>
+                </div>
+            </div>
+
+            <!-- Playable tutorial -->
+            <div id="tutorial-panel" class="hidden">
+                <div class="tut-head">
+                    <span id="tut-count"></span>
+                    <button id="tut-exit" class="tut-link" title="Leave the tutorial">✕ Exit</button>
+                </div>
+                <h3 id="tut-title"></h3>
+                <p id="tut-do" class="hidden"></p>
+                <p id="tut-text"></p>
+                <div class="tut-actions">
+                    <button id="tut-next" class="btn primary">Next</button>
+                    <button id="tut-play" class="btn primary hidden">🤖 Play vs CPU</button>
+                    <button id="tut-menu" class="btn hidden">Back to menu</button>
+                </div>
+            </div>
+
+            <div id="install-help" class="hidden">
+                <div class="menu-content">
+                    <h2>Install The Battle for Hex</h2>
+                    <p id="install-help-text"></p>
+                    <button id="install-help-close" class="btn primary">Got it</button>
+                </div>
+            </div>
+
+            <button id="btn-pools-toggle" class="btn" aria-label="Show pools">📦</button>
+            <button id="btn-options-game" class="btn btn-options" aria-label="Options" title="Options">⚙️</button>
+
+            <div id="controls-hint">Drag to rotate · Scroll to zoom · Esc to cancel</div>
+
+            <div id="game-over-overlay" class="hidden">
+                <h1 id="winner-announcement">Player X Wins!</h1>
+                <button class="btn primary" onclick="location.reload()">Play Again</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Load scripts in dependency order -->
+    <script type="module" src="js/constants.js"></script>
+    <script type="module" src="js/hexUtils.js"></script>
+    <script type="module" src="js/pathfinding.js"></script>
+    <script type="module" src="js/renderer.js"></script>
+    <script type="module" src="js/gameState.js"></script>
+    <script type="module" src="js/input.js"></script>
+    <script type="module" src="js/main.js"></script>
+</body>
+
+</html>
