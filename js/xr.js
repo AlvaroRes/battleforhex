@@ -9,15 +9,16 @@ import * as THREE from 'three';
  * so every action keeps going through the same code as the flat version.
  */
 
-const PANEL_W = 1024, PANEL_H = 680;
+const PANEL_W = 1024, PANEL_H = 1200;           // canvas; only the used height is shown
 const PANEL_SIZE = [0.5, 0.5 * PANEL_H / PANEL_W];
 const START_SCALE = 0.017;        // the 35-unit beach becomes ~60 cm wide
 const ISLAND_BOTTOM = 3.9;        // world units from y=0 down to the bottom of the beach
 
 export class XRMode {
-    constructor(renderer, gameState) {
+    constructor(renderer, gameState, hooks = {}) {
         this.r = renderer;            // our Renderer
         this.gs = gameState;
+        this.hooks = hooks;           // { inGame(), toMenu(), rematch(), onEnd() }
         this.gl = renderer.renderer;  // THREE.WebGLRenderer
         this.session = null;
         this.buttons = [];
@@ -123,6 +124,7 @@ export class XRMode {
         this.hitSource?.cancel?.();
         this.session = null;
         this.gs.handleHexHover(null);
+        this.hooks.onEnd?.();
         document.body.classList.remove('xr-active');
         this.r.onWindowResize();
     }
@@ -205,9 +207,11 @@ export class XRMode {
         this.root.position.copy(this.anchor).add(new THREE.Vector3(0, ISLAND_BOTTOM * s, 0));
         this.root.rotation.set(0, this.yaw, 0);
         // the panel floats behind the island, tilted towards you
-        this.panel.position.copy(this.anchor).addScaledVector(this.away, 18 * s + 0.08).add(new THREE.Vector3(0, 0.28, 0));
+        this.panel.position.copy(this.anchor).addScaledVector(this.away, 18 * s + 0.08).add(new THREE.Vector3(0, 0.08, 0));
+        this.panelBaseY = this.panel.position.y;
+        this.panel.position.y += PANEL_SIZE[1] * (this.panel.scale.y || 1) / 2;
         const target = this.anchor.clone().addScaledVector(this.away, -1);
-        this.panel.lookAt(target.x, this.panel.position.y - 0.12, target.z);
+        this.panel.lookAt(target.x, this.panel.position.y - 0.15, target.z);
     }
 
     // ------------------------------------------------------------------ every frame
@@ -255,12 +259,53 @@ export class XRMode {
         return (c.innerText ?? c.textContent ?? '').replace(/\s+/g, ' ').trim();
     }
 
+    /** Short label for a button: menu cards carry a long description we leave out. */
+    label(b) {
+        const icon = b.querySelector('.mode-icon, .f-icon');
+        const name = b.querySelector('b, .f-name');
+        if (name) return `${icon ? this.text(icon) + ' ' : ''}${this.text(name)}`.trim();
+        return this.text(b) || b.title || '…';
+    }
+
     visible(el) {
         return !!el && !el.classList.contains('hidden') && el.offsetParent !== null;
     }
 
     /** What the panel should show: mirrors the HTML interface. */
+    collectMenu() {
+        const $ = (id) => document.getElementById(id);
+        const lines = [{ big: true, t: '⚔️ The Battle for Hex' }];
+        const groups = [];
+        const all = (sel) => [...document.querySelectorAll(sel)];
+        if (this.visible($('solo-setup'))) {
+            lines.push({ t: 'Play vs CPU: choose and press Start.', small: true });
+            groups.push({ title: 'Difficulty', items: all('#solo-difficulty .mode-card') });
+            groups.push({ title: 'Game type', items: all('#solo-modes .mode-card') });
+            groups.push({ title: 'Your faction', items: all('#solo-my-faction .faction-btn') });
+            groups.push({ title: 'CPU faction', items: all('#solo-cpu-faction .faction-btn') });
+            groups.push({ items: [$('btn-solo-back'), { label: '▶ Start game', click: () => $('btn-solo-start').click(), primary: true }] });
+        } else {
+            lines.push({ t: 'Mixed reality edition. Pick your faction and play against the computer.', small: true });
+            groups.push({ title: 'Your faction', items: all('#faction-picker .faction-btn') });
+            groups.push({ items: [{ label: '🤖 Play vs CPU', click: () => document.querySelector('.btn-solo')?.click(), primary: true }] });
+        }
+        groups.push({ items: this.boardTools(false) });
+        return { lines, groups };
+    }
+
+    boardTools(inGame) {
+        return [
+            ...(inGame && this.hooks.toMenu ? [{ label: '🏠 Menu', click: () => this.hooks.toMenu() }] : []),
+            { label: '📍 Move', click: () => { this.placing = true; this.root.visible = false; } },
+            { label: '⟲', click: () => { this.yaw += Math.PI / 6; this.layout(); } },
+            { label: '−', click: () => this.zoom(1 / 1.15) },
+            { label: '+', click: () => this.zoom(1.15) },
+            { label: '✖ Exit', click: () => this.end() },
+        ];
+    }
+
     collect() {
+        if (this.hooks.inGame && !this.hooks.inGame()) return this.collectMenu();
         const $ = (id) => document.getElementById(id);
         const lines = [];
         const groups = [];
@@ -273,7 +318,11 @@ export class XRMode {
         const over = $('game-over-overlay');
         if (this.visible(over)) {
             lines.push({ big: true, t: this.text($('winner-announcement')) });
-            groups.push([...over.querySelectorAll('button')]);
+            groups.push([
+                ...(this.hooks.rematch ? [{ label: '↻ Play again', click: () => this.hooks.rematch(), primary: true }] : []),
+                ...(this.hooks.toMenu ? [{ label: '🏠 Menu', click: () => this.hooks.toMenu() }] : []),
+                { label: '✖ Exit', click: () => this.end() },
+            ]);
             return { lines, groups };
         }
         const dice = $('dice-popup');
@@ -307,14 +356,8 @@ export class XRMode {
         const build = [...document.querySelectorAll('#build-menu button')].filter(b => b.offsetParent !== null);
         if (build.length) groups.push(build);
         const act = [...document.querySelectorAll('#action-bar > button')].filter(b => b.offsetParent !== null && b.id !== 'btn-ar');
-        groups.push([
-            ...act,
-            { label: '📍 Move', click: () => { this.placing = true; this.root.visible = false; } },
-            { label: '⟲', click: () => { this.yaw += Math.PI / 6; this.layout(); } },
-            { label: '−', click: () => this.zoom(1 / 1.15) },
-            { label: '+', click: () => this.zoom(1.15) },
-            { label: '✖ Exit AR', click: () => this.end() },
-        ]);
+        groups.push(act);
+        groups.push(this.boardTools(true));
         return { lines, groups };
     }
 
@@ -329,33 +372,38 @@ export class XRMode {
         if (!force && now - (this._lastDraw || 0) < 150) return;
         this._lastDraw = now;
         const { lines, groups } = this.placing
-            ? { lines: [{ big: true, t: 'Look at a table' }, { t: 'Point at a flat surface and pinch (or pull the trigger) to place the island.' }], groups: [[{ label: '✖ Exit AR', click: () => this.end() }]] }
+            ? { lines: [{ big: true, t: 'Look at a table' }, { t: 'Point at a flat surface and pinch (or pull the trigger) to place the island.' }], groups: [[{ label: '✖ Exit', click: () => this.end() }]] }
             : this.collect();
-        const items = groups.map(g => g.map(b => (b instanceof HTMLElement
-            ? { label: this.text(b) || b.title || '…', click: () => b.click(), disabled: b.disabled, on: b.classList.contains('selected') || b.classList.contains('active') }
+        const norm = groups.map(g => (Array.isArray(g) ? { items: g } : g)).filter(g => g.items.length);
+        const items = norm.map(g => g.items.filter(Boolean).map(b => (b instanceof HTMLElement
+            ? { label: this.label(b), click: () => b.click(), disabled: b.disabled, on: b.classList.contains('selected') || b.classList.contains('active') }
             : b)));
-        const key = JSON.stringify([lines, items.map(g => g.map(b => [b.label, b.disabled, b.on]))]);
+        const titles = norm.map(g => g.title || '');
+        const key = JSON.stringify([lines, titles, items.map(g => g.map(b => [b.label, b.disabled, b.on]))]);
         if (key === this.lastPanelKey && !force) return;
         this.lastPanelKey = key;
 
         const g = this.ctx;
         g.clearRect(0, 0, PANEL_W, PANEL_H);
-        g.fillStyle = 'rgba(16, 24, 44, 0.9)';
-        roundRect(g, 0, 0, PANEL_W, PANEL_H, 36); g.fill();
-        g.strokeStyle = 'rgba(255, 209, 102, 0.8)'; g.lineWidth = 4; g.stroke();
         let y = 70;
         g.textBaseline = 'alphabetic';
         for (const l of lines) {
             g.fillStyle = l.dim ? '#aab3cf' : l.big ? '#ffd166' : '#eef1fb';
             g.font = `${l.big ? '700 46px' : l.small ? '500 26px' : '600 31px'} system-ui, sans-serif`;
             y = wrap(g, l.t, 40, y, PANEL_W - 80, l.big ? 52 : l.small ? 32 : 38) + (l.big ? 14 : 8);
-            if (y > PANEL_H * 0.6) break;
+            if (y > PANEL_H * 0.55) break;
         }
         // buttons, one row per group, wrapping
         this.buttons = [];
-        let by = Math.max(y + 10, PANEL_H * 0.42);
-        g.font = '600 28px system-ui, sans-serif';
-        const rowsFrom = (grp) => {
+        let by = y + 10;
+        const rowsFrom = (grp, gi) => {
+            if (titles[gi]) {
+                g.font = '700 24px system-ui, sans-serif';
+                g.fillStyle = '#c9b88f';
+                g.fillText(titles[gi].toUpperCase(), 40, by + 22);
+                by += 34;
+            }
+            g.font = '600 28px system-ui, sans-serif';
             let x = 40;
             for (const b of grp) {
                 const w = Math.min(PANEL_W - 80, Math.max(90, g.measureText(b.label).width + 40));
@@ -367,18 +415,33 @@ export class XRMode {
         };
         items.forEach(rowsFrom);
         for (const b of this.buttons) {
-            g.fillStyle = b.disabled ? 'rgba(255,255,255,0.08)' : b.on ? '#ffd166' : 'rgba(255,255,255,0.18)';
+            g.fillStyle = b.disabled ? 'rgba(255,255,255,0.08)' : b.on ? '#ffd166' : b.primary ? '#2f9e5b' : 'rgba(255,255,255,0.18)';
             roundRect(g, b.x, b.y, b.w, b.h, 16); g.fill();
             g.fillStyle = b.disabled ? '#6d7591' : b.on ? '#1d2440' : '#ffffff';
+            g.font = '600 28px system-ui, sans-serif';
             g.textAlign = 'center';
             g.fillText(b.label, b.x + b.w / 2, b.y + 43, b.w - 16);
             g.textAlign = 'left';
         }
+        // background behind everything, only as tall as the content
+        const used = Math.min(PANEL_H, Math.max(by + 20, 360));
+        g.globalCompositeOperation = 'destination-over';
+        g.fillStyle = 'rgba(16, 24, 44, 0.92)';
+        roundRect(g, 0, 0, PANEL_W, used, 36); g.fill();
+        g.globalCompositeOperation = 'source-over';
+        g.strokeStyle = 'rgba(255, 209, 102, 0.8)'; g.lineWidth = 4;
+        roundRect(g, 2, 2, PANEL_W - 4, used - 4, 34); g.stroke();
+        this.used = used;
+        const k = used / PANEL_H;
+        this.tex.repeat.set(1, k);
+        this.tex.offset.set(0, 1 - k);
+        this.panel.scale.y = k;
+        this.panel.position.y = this.panelBaseY + PANEL_SIZE[1] * k / 2 || this.panel.position.y;
         this.tex.needsUpdate = true;
     }
 
     clickPanel(uv) {
-        const x = uv.x * PANEL_W, y = (1 - uv.y) * PANEL_H;
+        const x = uv.x * PANEL_W, y = (1 - uv.y) * (this.used || PANEL_H);
         const b = this.buttons.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
         if (b && !b.disabled) {
             b.click();

@@ -1479,3 +1479,11 @@ body.no-server .online-section { display: none; }
 #direct-open-app { display: block; text-align: center; margin: 10px auto 0; max-width: 260px; text-decoration: none; }
 #direct-open-app.hidden { display: none; }
 #direct-join-name { margin-bottom: 10px; }
+
+/* ---------- Quest app launcher ---------- */
+#ar-launch { position: fixed; inset: 0; z-index: 4000; display: flex; align-items: center; justify-content: center; background: radial-gradient(ellipse at 50% 35%, #26406e, #141d33); }
+#ar-launch.hidden { display: none; }
+#ar-launch .ar-card { text-align: center; color: #f3e6c4; padding: 40px; }
+#ar-launch h1 { color: #f6d77a; font-size: 2.4rem; margin-bottom: 10px; }
+#ar-launch p { margin-bottom: 24px; color: #d9cfb5; }
+#ar-launch .btn { font-size: 1.3rem; padding: 16px 32px; }

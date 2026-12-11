@@ -912,12 +912,44 @@ if (pendingRoom && online && !loadSession()) {
 renderer.renderer.setAnimationLoop((t, frame) => renderer.draw(frame));
 
 // ---------- Mixed reality (Meta Quest) ----------
-const xr = new XRMode(renderer, gameState);
+// The Quest app opens the game with ?app=ar and goes straight into mixed reality.
+const AR_APP = new URLSearchParams(location.search).get('app') === 'ar';
+
+function quitToMenu() {
+    localGame?.stop();
+    localGame = null;
+    stopDirect();
+    hideTutorial();
+    gameState.winner = null;
+    $('game-over-overlay').classList.add('hidden');
+    showMenu();
+}
+
+const xr = new XRMode(renderer, gameState, {
+    inGame: () => inGame,
+    toMenu: quitToMenu,
+    rematch: () => { quitToMenu(); $('btn-solo-start').click(); },
+    onEnd: () => { if (AR_APP) $('ar-launch')?.classList.remove('hidden'); },
+});
+function enterAR() {
+    $('ar-launch')?.classList.add('hidden');
+    return xr.start().catch((e) => {
+        gameState.log(`Could not start AR: ${e.message}`);
+        if (AR_APP) $('ar-launch')?.classList.remove('hidden');
+    });
+}
 XRMode.supported().then((ok) => {
     const b = $('btn-ar');
-    if (!ok || !b) return;
-    b.classList.remove('hidden');
-    b.addEventListener('click', () => xr.start().catch((e) => gameState.log(`Could not start AR: ${e.message}`)));
+    if (ok && b) {
+        b.classList.remove('hidden');
+        b.addEventListener('click', enterAR);
+    }
+    if (AR_APP) {
+        document.body.classList.add('ar-app');
+        $('ar-launch-btn')?.addEventListener('click', enterAR);
+        if (ok) enterAR();          // tapping the app icon counts as the user gesture
+        else $('ar-launch')?.classList.remove('hidden');
+    }
 });
 
 // Icons everywhere (swaps emoji for the chosen icon pack as the UI updates)
