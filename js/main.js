@@ -10,6 +10,7 @@ import { HostGame, GuestGame } from './p2pGame.js';
 import { TutorialGame } from './tutorial.js';
 import { startIconizer, setIconPack, getIconPack, iconSvg, ICON_PACKS } from './icons.js';
 import { findCode, isInvite, isReply } from './p2p.js';
+import { XRMode } from './xr.js';
 import { initSfx, play, getVolume, setVolume, isMuted, setMuted } from './sfx.js';
 
 setupPwa();
@@ -906,13 +907,18 @@ if (pendingRoom && online && !loadSession()) {
     pendingRoom = null;
 }
 
-function gameLoop() {
-    renderer.draw();
-    requestAnimationFrame(gameLoop);
-}
+// Render from the start so the island shows behind the menus. setAnimationLoop
+// also drives the headset's frames in mixed reality.
+renderer.renderer.setAnimationLoop((t, frame) => renderer.draw(frame));
 
-// Render from the start so the island shows behind the menus.
-gameLoop();
+// ---------- Mixed reality (Meta Quest) ----------
+const xr = new XRMode(renderer, gameState);
+XRMode.supported().then((ok) => {
+    const b = $('btn-ar');
+    if (!ok || !b) return;
+    b.classList.remove('hidden');
+    b.addEventListener('click', () => xr.start().catch((e) => gameState.log(`Could not start AR: ${e.message}`)));
+});
 
 // Icons everywhere (swaps emoji for the chosen icon pack as the UI updates)
 startIconizer(document.body);

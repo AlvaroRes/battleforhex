@@ -404,8 +404,10 @@ export class Renderer {
             const dir = this.camera.position.clone().sub(this.controls.target).normalize();
             this.camera.position.copy(this.controls.target).addScaledVector(dir, d);
         }
-        this.scene.fog.near = d * 1.6;
-        this.scene.fog.far = d * 3.8;
+        if (this.scene.fog) {   // no fog in mixed reality
+            this.scene.fog.near = d * 1.6;
+            this.scene.fog.far = d * 3.8;
+        }
         return d;
     }
 
@@ -426,12 +428,13 @@ export class Renderer {
         this.applyFit(true);
     }
 
-    draw() {
+    draw(frame = null) {
         const dt = Math.min(this.clock.getDelta(), 0.1);
         this.time += dt;
+        const inXR = this.renderer.xr.isPresenting;
 
         const lp = this.gameState.localPlayer;
-        if (lp && lp !== this.cameraSide) this.placeCamera(lp);
+        if (!inXR && lp && lp !== this.cameraSide) this.placeCamera(lp);
 
         if (this.gameState.version !== this.seenVersion) {
             // Don't replay an old attack when first loading / rejoining a game
@@ -448,11 +451,13 @@ export class Renderer {
         this.updateEffects(dt);
         this.pendingImpact = null; // only meaningful for the frame the state changed
 
-        this.controls.update();
+        if (inXR) this.xrFrame?.(frame);
+        else this.controls.update();
         this.renderer.render(this.scene, this.camera);
     }
 
     updateWorld(dt) {
+        if (!this.sea.visible) return;   // hidden in mixed reality
         // Sea waves
         const pos = this.sea.geometry.attributes.position;
         const base = this.seaBase;
