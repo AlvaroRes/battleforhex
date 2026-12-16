@@ -157,10 +157,15 @@ export class XRMode {
         const m = c.ray.matrixWorld;
         rc.ray.origin.setFromMatrixPosition(m);
         rc.ray.direction.set(0, 0, -1).transformDirection(m);
+        rc.camera = this.gl.xr.getCamera();      // sprites (unit labels) need it to be hit-tested
         return rc;
     }
 
     onSelect(c) {
+        try { this.select(c); } catch (e) { console.error('XR select', e); }
+    }
+
+    select(c) {
         if (this.placing) {
             this.placeBoard(c);
             return;
@@ -217,6 +222,13 @@ export class XRMode {
     // ------------------------------------------------------------------ every frame
     onFrame(frame) {
         if (!this.session) return;
+        // one bad frame must never stop the headset's render loop
+        try { this.frameStep(frame); } catch (e) {
+            if (!this._warned) { this._warned = true; console.error('XR frame', e); }
+        }
+    }
+
+    frameStep(frame) {
         if (this.placing && this.hitSource && frame) {
             const ref = this.gl.xr.getReferenceSpace();
             const hits = frame.getHitTestResults(this.hitSource);
@@ -334,14 +346,17 @@ export class XRMode {
         if (this.visible(banner)) lines.push({ t: this.text(banner) });
         const free = $('free-unit-selector');
         if (this.visible(free)) {
-            lines.push({ t: 'Pick your free starting unit and bonus:' });
-            groups.push([...free.querySelectorAll('.unit-options button')]);
-            groups.push([...free.querySelectorAll('.bonus-options button')]);
+            lines.push({ t: 'Pick a free unit AND a starting bonus, then point at a tile of your territory.' });
+            groups.push({ title: '1 · Free unit', items: [...free.querySelectorAll('.unit-options:not(.bonus-options) button')] });
+            groups.push({ title: '2 · Starting bonus', items: [...free.querySelectorAll('.bonus-options button')] });
         }
         const terr = $('terrain-selector');
         if (this.visible(terr)) {
             lines.push({ t: 'Choose the terrain for this tile:' });
             groups.push([...terr.querySelectorAll('button')]);
+        }
+        if (this.gs.phase === 'FREE_UNIT' && this.gs.freeUnitType && this.gs.freeBonus && this.gs.isMyTurn?.()) {
+            lines.push({ t: '3 · Point at a tile of your territory and pinch to place your unit.', big: false });
         }
         const ud = $('unit-details');
         if (this.visible(ud)) {
@@ -376,7 +391,7 @@ export class XRMode {
             : this.collect();
         const norm = groups.map(g => (Array.isArray(g) ? { items: g } : g)).filter(g => g.items.length);
         const items = norm.map(g => g.items.filter(Boolean).map(b => (b instanceof HTMLElement
-            ? { label: this.label(b), click: () => b.click(), disabled: b.disabled, on: b.classList.contains('selected') || b.classList.contains('active') }
+            ? { label: this.label(b), click: () => b.click(), disabled: b.disabled, on: b.classList.contains('selected') || b.classList.contains('active') || b.classList.contains('chosen') }
             : b)));
         const titles = norm.map(g => g.title || '');
         const key = JSON.stringify([lines, titles, items.map(g => g.map(b => [b.label, b.disabled, b.on]))]);
@@ -444,7 +459,7 @@ export class XRMode {
         const x = uv.x * PANEL_W, y = (1 - uv.y) * (this.used || PANEL_H);
         const b = this.buttons.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h);
         if (b && !b.disabled) {
-            b.click();
+            try { b.click(); } catch (e) { console.error('XR panel', e); }
             this.drawPanel(true);
         }
     }
