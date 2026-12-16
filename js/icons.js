@@ -249,6 +249,20 @@ if (typeof Image !== 'undefined' && pack !== 'emoji') BOARD.forEach(imageFor);
  * Draw text with emoji replaced by medallions, centered at (cx, cy).
  * Outlined like the existing labels.
  */
+/** Splits text into plain runs and icon images (for canvases that cannot rely on emoji fonts). */
+export function richParts(text) {
+    const parts = [];
+    let last = 0;
+    EMOJI_RE.lastIndex = 0;
+    for (const m of pack === 'emoji' ? [] : String(text).matchAll(EMOJI_RE)) {
+        if (m.index > last) parts.push({ t: text.slice(last, m.index) });
+        parts.push({ img: imageFor(m[0]), e: m[0] });
+        last = m.index + m[0].length;
+    }
+    if (last < String(text).length) parts.push({ t: String(text).slice(last) });
+    return parts;
+}
+
 export function drawRichText(g, text, cx, cy, px, fill, outline = 'rgba(0,0,0,0.8)') {
     const parts = [];
     let last = 0;

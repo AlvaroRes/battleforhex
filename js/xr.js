@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { richParts } from './icons.js';
 
 /**
  * Mixed reality mode for Meta Quest (WebXR "immersive-ar" with passthrough).
@@ -273,8 +274,15 @@ export class XRMode {
 
     /** Short label for a button: menu cards carry a long description we leave out. */
     label(b) {
+        const cost = b.querySelector('.unit-cost');
+        if (cost) {   // recruit / build buttons: icon + name, then the price
+            const c = b.cloneNode(true);
+            c.querySelector('.unit-cost')?.remove();
+            const price = [...cost.querySelectorAll('.cost-chip')].map(x => this.text(x)).join(' ');
+            return `${this.text(c)}  ${price}`.trim();
+        }
         const icon = b.querySelector('.mode-icon, .f-icon');
-        const name = b.querySelector('b, .f-name');
+        const name = b.querySelector('b:not(.cost-chip), .f-name');
         if (name) return `${icon ? this.text(icon) + ' ' : ''}${this.text(name)}`.trim();
         return this.text(b) || b.title || '…';
     }
@@ -395,8 +403,9 @@ export class XRMode {
             : b)));
         const titles = norm.map(g => g.title || '');
         const key = JSON.stringify([lines, titles, items.map(g => g.map(b => [b.label, b.disabled, b.on]))]);
-        if (key === this.lastPanelKey && !force) return;
+        if (key === this.lastPanelKey && !force && !this.iconsPending) return;
         this.lastPanelKey = key;
+        this.iconsPending = false;
 
         const g = this.ctx;
         g.clearRect(0, 0, PANEL_W, PANEL_H);
@@ -404,8 +413,9 @@ export class XRMode {
         g.textBaseline = 'alphabetic';
         for (const l of lines) {
             g.fillStyle = l.dim ? '#aab3cf' : l.big ? '#ffd166' : '#eef1fb';
-            g.font = `${l.big ? '700 46px' : l.small ? '500 26px' : '600 31px'} system-ui, sans-serif`;
-            y = wrap(g, l.t, 40, y, PANEL_W - 80, l.big ? 52 : l.small ? 32 : 38) + (l.big ? 14 : 8);
+            const px = l.big ? 46 : l.small ? 26 : 31;
+            g.font = `${l.big ? 700 : l.small ? 500 : 600} ${px}px system-ui, sans-serif`;
+            y = wrap(g, l.t, 40, y, PANEL_W - 80, l.big ? 52 : l.small ? 32 : 38, px, this) + (l.big ? 14 : 8);
             if (y > PANEL_H * 0.55) break;
         }
         // buttons, one row per group, wrapping
@@ -421,7 +431,7 @@ export class XRMode {
             g.font = '600 28px system-ui, sans-serif';
             let x = 40;
             for (const b of grp) {
-                const w = Math.min(PANEL_W - 80, Math.max(90, g.measureText(b.label).width + 40));
+                const w = Math.min(PANEL_W - 80, Math.max(90, richWidth(g, b.label, 28) + 40));
                 if (x + w > PANEL_W - 40) { x = 40; by += 78; }
                 this.buttons.push({ ...b, x, y: by, w, h: 64 });
                 x += w + 14;
@@ -434,9 +444,7 @@ export class XRMode {
             roundRect(g, b.x, b.y, b.w, b.h, 16); g.fill();
             g.fillStyle = b.disabled ? '#6d7591' : b.on ? '#1d2440' : '#ffffff';
             g.font = '600 28px system-ui, sans-serif';
-            g.textAlign = 'center';
-            g.fillText(b.label, b.x + b.w / 2, b.y + 43, b.w - 16);
-            g.textAlign = 'left';
+            richText(g, b.label, b.x + b.w / 2, b.y + 43, 28, 'center', this);
         }
         // background behind everything, only as tall as the content
         const used = Math.min(PANEL_H, Math.max(by + 20, 360));
@@ -475,17 +483,40 @@ function roundRect(g, x, y, w, h, r) {
     g.closePath();
 }
 
-function wrap(g, text, x, y, maxW, lh) {
+/** Width of text where game emoji are drawn as icon images. */
+function richWidth(g, text, px) {
+    return richParts(text).reduce((w, p) => w + (p.img ? px * 1.15 + 4 : g.measureText(p.t).width), 0);
+}
+
+/** Draws text with the game's icon images instead of emoji (the headset font lacks many). */
+function richText(g, text, x, y, px, align, owner) {
+    const parts = richParts(text);
+    let cx = align === 'center' ? x - richWidth(g, text, px) / 2 : x;
+    const size = px * 1.15;
+    g.textAlign = 'left';
+    for (const p of parts) {
+        if (p.img) {
+            if (p.img.complete && p.img.naturalWidth) g.drawImage(p.img, cx + 2, y - size * 0.8, size, size);
+            else if (owner) owner.iconsPending = true;      // redraw once it loads
+            cx += size + 4;
+        } else {
+            g.fillText(p.t, cx, y);
+            cx += g.measureText(p.t).width;
+        }
+    }
+}
+
+function wrap(g, text, x, y, maxW, lh, px, owner) {
     const words = String(text || '').split(' ');
     let line = '';
     for (const w of words) {
         const t = line ? `${line} ${w}` : w;
-        if (g.measureText(t).width > maxW && line) {
-            g.fillText(line, x, y);
+        if (richWidth(g, t, px) > maxW && line) {
+            richText(g, line, x, y, px, 'left', owner);
             line = w;
             y += lh;
         } else line = t;
     }
-    if (line) { g.fillText(line, x, y); y += lh; }
+    if (line) { richText(g, line, x, y, px, 'left', owner); y += lh; }
     return y;
 }

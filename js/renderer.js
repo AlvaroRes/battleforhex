@@ -683,8 +683,26 @@ export class Renderer {
             this.updateBadge(e, st);
 
             this.updateHpPips(e.pips, e.hp, e.maxHp);
-            e.pips.quaternion.copy(this.camera.quaternion);
+            this.faceViewer(e.pips);
+            e.pips.scale.setScalar(this.renderer.xr.isPresenting ? 1.7 : 1);   // the AR island is small
         }
+    }
+
+    /** Camera that is really looking: the headset's in mixed reality, the normal one otherwise. */
+    viewCamera() {
+        return this.renderer.xr.isPresenting ? this.renderer.xr.getCamera() : this.camera;
+    }
+
+    /** Turn a flat object to face the viewer, whatever its parents' rotation (the AR island is rotated). */
+    faceViewer(obj) {
+        this._q1 ||= new THREE.Quaternion();
+        this._q2 ||= new THREE.Quaternion();
+        this.viewCamera().getWorldQuaternion(this._q1);
+        if (obj.parent) {
+            obj.parent.getWorldQuaternion(this._q2);
+            this._q1.premultiply(this._q2.invert());
+        }
+        obj.quaternion.copy(this._q1);
     }
 
     createUnitEntry(u, hexId) {
@@ -783,7 +801,11 @@ export class Renderer {
         e.badge.scale.setScalar(0.62 * pulse);
         // Sit just left of the unit's HP bar (screen-left), so it clearly belongs to this unit
         this._right ||= new THREE.Vector3();
-        this._right.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
+        this._q3 ||= new THREE.Quaternion();
+        this._q4 ||= new THREE.Quaternion();
+        this.viewCamera().getWorldQuaternion(this._q3);
+        if (e.root?.parent) this._q3.premultiply(e.root.parent.getWorldQuaternion(this._q4).invert());
+        this._right.set(1, 0, 0).applyQuaternion(this._q3);
         const half = (e.maxHp * 0.36 + (e.maxHp - 1) * 0.07) / 2 + 0.42;
         e.badge.position.set(-this._right.x * half, e.pips.position.y - this._right.y * half, -this._right.z * half);
         e.badge.material.opacity = status === 'done' ? 0.75 : 1;
@@ -862,7 +884,7 @@ export class Renderer {
             const p = this.worldPos(id);
             e.root.position.copy(p);
             if (e.maxHp) this.updateHpPips(e.pips, e.hp, e.maxHp);
-            e.pips.quaternion.copy(this.camera.quaternion);
+            this.faceViewer(e.pips);
         });
 
         for (const [id, e] of this.buildings) {
